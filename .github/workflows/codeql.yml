@@ -1,0 +1,46 @@
+name: "CodeQL"
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  schedule:
+    - cron: '30 1 * * 0'
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    # private リポの Code Scanning は GitHub Advanced Security が必須で、未契約だと
+    # SARIF アップロード段階で必ず失敗する。2026-07-22 は on: を workflow_dispatch のみに
+    # 落として赤を止めたが、その方式だと public 化しても手で戻すまで保護が復活しない。
+    # ガードに切り替え、トリガーは通常どおり残す (private では skip / public で自動復活)。
+    # visibility が取れない場合 (schedule payload に含まれない可能性) は走らせる側へ倒す
+    # ＝ 保護が静かに消えるより、private で週次が赤になる方を選ぶ。
+    if: github.event.repository.visibility != 'private'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'javascript-typescript' ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@7211b7c8077ea37d8641b6271f6a365a22a5fbfa # v4
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@7211b7c8077ea37d8641b6271f6a365a22a5fbfa # v4
+        with:
+          category: "/language:${{matrix.language}}"

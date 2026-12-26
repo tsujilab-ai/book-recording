@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>読書ダッシュボード</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb;
+  --ink-1: #0b0b0b; --ink-2: #52514e; --ink-3: #898781;
+  --grid: #e1e0d9; --baseline: #c3c2b7; --ring: rgba(11,11,11,0.10);
+  --s1: #2a78d6; --s2: #008300;
+  --s1-soft: #9ec5f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19;
+    --ink-1: #ffffff; --ink-2: #c3c2b7; --ink-3: #898781;
+    --grid: #2c2c2a; --baseline: #383835; --ring: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #008300;
+    --s1-soft: #256abf;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+body {
+  background: var(--page); color: var(--ink-1);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: 24px; max-width: 1080px; margin: 0 auto;
+}
+h1 { font-size: 20px; font-weight: 700; }
+.sub { color: var(--ink-2); font-size: 13px; margin: 4px 0 20px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+.card {
+  background: var(--surface); border: 1px solid var(--ring); border-radius: 10px;
+  padding: 16px 18px; grid-column: span 12;
+}
+.card h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 12px; }
+.card h2 .note { font-weight: 400; color: var(--ink-3); }
+@media (min-width: 760px) {
+  .kpi { grid-column: span 3; }
+  .half { grid-column: span 6; }
+}
+.kpi .v { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.kpi .l { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+/* 横棒 */
+.hrow { display: grid; grid-template-columns: 11em 1fr 3.5em; gap: 8px; align-items: center; margin: 5px 0; font-size: 13px; }
+.hrow .name { color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hrow .val { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+.track { height: 14px; position: relative; }
+.bar {
+  position: absolute; inset: 0 auto 0 0; background: var(--s1);
+  border-radius: 0 4px 4px 0; min-width: 2px;
+}
+/* 月別タイムライン */
+svg text { fill: var(--ink-3); font-size: 10px; font-family: inherit; }
+svg .axis { stroke: var(--baseline); }
+svg .gridline { stroke: var(--grid); }
+svg .vbar { fill: var(--s1); }
+/* 凡例 */
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink-2); margin-top: 10px; flex-wrap: wrap; }
+.legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+/* 引用カード */
+.quote { font-size: 15px; line-height: 1.8; margin: 6px 0 10px; }
+.quote::before { content: "“"; color: var(--s1); font-size: 22px; margin-right: 2px; }
+.qmeta { font-size: 12px; color: var(--ink-2); }
+button {
+  margin-top: 12px; padding: 6px 14px; font-size: 13px; font-family: inherit;
+  background: var(--surface); color: var(--ink-1);
+  border: 1px solid var(--baseline); border-radius: 7px; cursor: pointer;
+}
+button:hover { border-color: var(--s1); color: var(--s1); }
+/* ツールチップ */
+#tip {
+  position: fixed; pointer-events: none; display: none; z-index: 10;
+  background: var(--ink-1); color: var(--page);
+  font-size: 12px; padding: 5px 9px; border-radius: 6px; max-width: 320px;
+}
+</style>
+</head>
+<body>
+<h1>📚 読書ダッシュボード</h1>
+<p class="sub" id="subtitle"></p>
+<div class="grid" id="root"></div>
+<div id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const root = document.getElementById("root");
+const tip = document.getElementById("tip");
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+function attachTip(node, text) {
+  node.addEventListener("mousemove", ev => {
+    tip.style.display = "block"; tip.textContent = text;
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - 330) + "px";
+    tip.style.top = (ev.clientY + 14) + "px";
+  });
+  node.addEventListener("mouseleave", () => tip.style.display = "none");
+}
+
+document.getElementById("subtitle").textContent =
+  `Obsidian「読書履歴」フォルダ ${DATA.kpi.books}冊のノートから自動集計 ・ 記録期間 ${DATA.kpi.span}`;
+
+/* --- KPI --- */
+const kpis = [
+  [DATA.kpi.books, "冊のノート"],
+  [DATA.kpi.highlights, "Kindleハイライト"],
+  [DATA.kpi.memoChars.toLocaleString(), "手書きメモ文字数"],
+  [DATA.kpi.span, "記録期間"],
+];
+for (const [v, l] of kpis) {
+  const c = el("div", "card kpi");
+  c.append(el("div", "v", v), el("div", "l", l));
+  root.append(c);
+}
+
+/* --- 横棒チャート共通 --- */
+function hbarCard(title, note, items, tipFn) {
+  const c = el("div", "card half");
+  c.append(el("h2", "", esc(title) + (note ? ` <span class="note">${esc(note)}</span>` : "")));
+  const max = Math.max(...items.map(i => i.n));
+  for (const it of items) {
+    const row = el("div", "hrow");
+    const track = el("div", "track");
+    const bar = el("div", "bar");
+    bar.style.width = (it.n / max * 100) + "%";
+    track.append(bar);
+    row.append(el("div", "name", esc(it.name)), track, el("div", "val", it.n));
+    attachTip(row, it.tip || `${it.name}: ${it.n}`);
+    c.append(row);
+  }
+  return c;
+}
+
+/* --- ジャンル分布 --- */
+root.append(hbarCard("ジャンル分布", "冊数順", DATA.genres.map(g => ({
+  name: g.name, n: g.books, tip: `${g.name}: ${g.books}冊 / ハイライト${g.hl}件`
+}))));
+
+/* --- 頻出テーマ --- */
+root.append(hbarCard("ハイライト頻出テーマ", "キーワードを含むハイライト件数",
+  DATA.themes.map(t => ({ name: t.name, n: t.n }))));
+
+/* --- ハイライトTop10 --- */
+root.append(hbarCard("ハイライトが多い本 Top10", "件数", DATA.topBooks.map(b => ({
+  name: b.title, n: b.n, tip: b.title + (b.author ? ` ／ ${b.author}` : "")
+}))));
+
+/* --- 取込元 --- */
+{
+  const c = el("div", "card half");
+  c.append(el("h2", "", "ノートの取込元"));
+  const total = DATA.source.reduce((s, x) => s + x.n, 0);
+  const colors = ["var(--s1)", "var(--s2)"];
+  const row = el("div", "hrow");
+  row.style.gridTemplateColumns = "1fr";
+  const track = el("div", "track"); track.style.height = "22px";
+  let x = 0;
+  DATA.source.forEach((s, i) => {
+    const seg = el("div", "bar");
+    seg.style.left = x + "%";
+    seg.style.width = `calc(${s.n / total * 100}% - 2px)`;
+    seg.style.background = colors[i];
+    seg.style.borderRadius = "4px";
+    attachTip(seg, `${s.name}: ${s.n}冊 (${Math.round(s.n / total * 100)}%)`);
+    track.append(seg);
+    x += s.n / total * 100;
+  });
+  row.append(track); c.append(row);
+  const lg = el("div", "legend");
+  DATA.source.forEach((s, i) =>
+    lg.append(el("span", "", `<span class="sw" style="background:${colors[i]}"></span>${esc(s.name)} ${s.n}冊`)));
+  c.append(lg);
+  root.append(c);
+}
+
+/* --- 月別ハイライト推移 --- */
+{
+  const c = el("div", "card");
+  c.append(el("h2", "", "月別ハイライト数の推移"));
+  const W = 1000, H = 180, padL = 30, padB = 26;
+  const ms = DATA.monthly, max = Math.max(...ms.map(m => m.n));
+  const bw = (W - padL) / ms.length;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.style.width = "100%";
+  const yScale = n => (H - padB) - n / max * (H - padB - 14);
+  for (const gy of [max, Math.round(max / 2)]) {
+    const y = yScale(gy);
+    svg.innerHTML += `<line class="gridline" x1="${padL}" x2="${W}" y1="${y}" y2="${y}"/>` +
+      `<text x="${padL - 6}" y="${y + 3}" text-anchor="end">${gy}</text>`;
+  }
+  svg.innerHTML += `<line class="axis" x1="${padL}" x2="${W}" y1="${H - padB}" y2="${H - padB}"/>`;
+  let lastYear = "";
+  ms.forEach((m, i) => {
+    const x = padL + i * bw, y = yScale(m.n), h = (H - padB) - y;
+    svg.innerHTML += `<path class="vbar" data-i="${i}" d="M${x + 1},${H - padB} v${-(h - 4)} q0,-4 4,-4 h${Math.max(bw - 10, 2)} q4,0 4,4 v${h - 4} z"/>`;
+    const yr = m.m.slice(0, 4);
+    if (yr !== lastYear) {
+      svg.innerHTML += `<text x="${x + 2}" y="${H - 8}">${yr}</text>`;
+      lastYear = yr;
+    }
+  });
+  c.append(svg);
+  svg.querySelectorAll(".vbar").forEach(p => {
+    const m = ms[+p.dataset.i];
+    attachTip(p, `${m.m}: ${m.n}件`);
+  });
+  root.append(c);
+}
+
+/* --- 今日の一節 --- */
+{
+  const c = el("div", "card");
+  c.append(el("h2", "", "今日の一節 <span class='note'>全ハイライトからランダム表示</span>"));
+  const q = el("div", "quote"), meta = el("div", "qmeta");
+  function roll() {
+    const pick = DATA.quotes[Math.floor(Math.random() * DATA.quotes.length)];
+    if (!pick) { q.textContent = "まだ引用できるハイライトがありません"; return; }  // 使い始め
+    q.textContent = pick.t;
+    meta.textContent = `— 『${pick.b}』` + (pick.d ? ` (${pick.d})` : "");
+  }
+  const btn = el("button", "", "🎲 別の一節");
+  btn.addEventListener("click", roll);
+  roll();
+  c.append(q, meta, btn);
+  root.append(c);
+}
+</script>
+</body>
+</html>

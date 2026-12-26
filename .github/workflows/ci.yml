@@ -1,0 +1,86 @@
+# CI — 依存更新とコード変更の検証ゲート
+#
+# 経緯: 本リポは dependabot-automerge.yml で非メジャー更新を自動マージしているが、
+# required status checks が未設定＝「何も検証せずに main へマージ」されていた。
+# codeql.yml は private 化に伴い workflow_dispatch 専用になっており、
+# そもそも PR 上では一切走っていない（かつセキュリティスキャンであって
+# ビルド/テストの門番ではない）。同種の穴があった jan-anime-map では
+# react / react-dom の版ずれで 2 スイートが長期間 fail していたのに誰も気づかなかった。
+# このワークフローの job を required status check に登録すること。
+name: CI
+
+on:
+  pull_request:
+    branches: [ "main" ]
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # ビルド時に実際の接続は行わない。Supabase クライアントは実行時にのみ生成されるため
+      # ダミー値で next build を通す（実値は Vercel 側の環境変数で供給）。
+      NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # engines / .nvmrc 未設定。Next 16 と vitest 4 の要求を満たす 22 を採用
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      # ダッシュボード (Python) の読書フォルダ自動検出。ubuntu-latest 同梱の python3 で標準ライブラリのみ
+      - name: Dashboard tests
+        run: python3 -m unittest discover -s tools/dashboard -p "test_*.py"
+
+      - name: Lint
+        run: npm run lint
+
+      # tsconfig が .next/types を include しているため、型生成を伴う build を先に走らせてから typecheck する
+      - name: Build
+        run: npm run build
+
+      - name: Type check
+        run: npm run typecheck
+
+  # 秘密値スキャン。gitleaks 本体をハッシュ固定で取得し、全履歴を見る
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner .

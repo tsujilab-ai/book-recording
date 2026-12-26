@@ -1,0 +1,87 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Testing
+/coverage
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+
+# Production
+/build
+/dist
+
+# Misc
+.DS_Store
+*.pem
+*.key
+*.p12
+credentials.json
+secrets.json
+.credentials.json
+Thumbs.db
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Env files (can opt-in for committing if needed)
+.env
+.env.local
+.env*.local
+.env.development
+.env.production
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets / certificates
+.env.local
+*.key
+*.p12
+credentials.json
+.credentials.json
+secrets.json
+
+# Internal development notes (not for public repo)
+memory.md
+knowledge.md
+todo.md
+
+# Personal reading analysis — AI-authored qualitative profile from private highlights.
+# Kept locally so `npm run dashboard` can embed it, but never published.
+tools/dashboard/insight.md
+# Reading progress read from the Kindle device (full list of owned books). Local only.
+tools/dashboard/kindle_progress.json
+# Books marked as read on Amazon (read from the user's Amazon account in the browser). Local only.
+tools/dashboard/amazon_read.json
+
+# Personal genre rules (book titles reveal the owner's shelf). The private repo tracks its own copy; never publish it.
+tools/dashboard/genre_rules.json
+
+# Python cache (dashboard tooling)
+__pycache__/
